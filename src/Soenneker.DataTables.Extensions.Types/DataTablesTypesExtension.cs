@@ -45,9 +45,14 @@ public static class DataTablesTypesExtension
         PropertyInfo[] properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
         var columns = new List<DataTableColumn>(properties.Length);
 
+        bool hasExplicitOrder = false;
+
         foreach (PropertyInfo prop in properties)
         {
             if (prop.GetMethod is null || prop.GetIndexParameters().Length != 0)
+                continue;
+
+            if (!prop.GetMethod.IsPublic && !prop.IsDefined(typeof(JsonIncludeAttribute), inherit: true))
                 continue;
 
             JsonIgnoreAttribute? ignoreAttribute = prop.GetCustomAttribute<JsonIgnoreAttribute>();
@@ -92,10 +97,11 @@ public static class DataTablesTypesExtension
                 column.Data = jsonProp?.Name ?? JsonNamingPolicy.CamelCase.ConvertName(prop.Name);
             }
 
+            hasExplicitOrder |= column.Order != -1;
             columns.Add(column);
         }
 
         // Sort: columns with explicit order first, then others in declared order
-        return columns.OrderBy(c => c.Order == -1 ? int.MaxValue : c.Order).ToList();
+        return hasExplicitOrder ? columns.OrderBy(static c => c.Order == -1 ? long.MaxValue : c.Order).ToList() : columns;
     }
 }
