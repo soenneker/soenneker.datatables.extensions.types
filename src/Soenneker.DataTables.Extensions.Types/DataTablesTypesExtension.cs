@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -15,6 +16,8 @@ namespace Soenneker.DataTables.Extensions.Types;
 /// </summary>
 public static class DataTablesTypesExtension
 {
+    private static readonly ConditionalWeakTable<Type, (object Data, DataTableColumnAttribute? Attribute)[]> _metadata = new();
+
     /// <summary>
     /// Converts the public instance properties of a type into a list of <see cref="DataTableColumn"/> objects
     /// for use with DataTables.js, using the <see cref="JsonPropertyNameAttribute"/> if present.
@@ -42,8 +45,69 @@ public static class DataTablesTypesExtension
     /// </example>
     public static List<DataTableColumn> ToDataTableColumns([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] this Type type)
     {
+        if (!_metadata.TryGetValue(type, out var metadata))
+        {
+            metadata = ReadMetadata(type);
+            _metadata.AddOrUpdate(type, metadata);
+        }
+
+        var columns = new List<DataTableColumn>(metadata.Length);
+        foreach ((object data, DataTableColumnAttribute? colAttr) in metadata)
+        {
+            var column = new DataTableColumn { Data = CopyValue(data) };
+
+            if (colAttr != null)
+            {
+                column.Title = colAttr.Title;
+                column.Width = colAttr.Width;
+                column.ClassName = colAttr.ClassName;
+                column.CellType = colAttr.CellType;
+                column.ContentPadding = colAttr.ContentPadding;
+                column.DefaultContent = colAttr.DefaultContent;
+                column.Name = colAttr.Name;
+                column.OrderData = CopyValue(colAttr.OrderData);
+                column.OrderDataType = colAttr.OrderDataType;
+                column.OrderSequence = colAttr.OrderSequence is null ? null : new List<string>(colAttr.OrderSequence);
+                column.Type = colAttr.Type;
+                column.Footer = colAttr.Footer;
+                column.AriaTitle = colAttr.AriaTitle;
+                column.Visible = colAttr.Visible;
+                column.Searchable = colAttr.Searchable;
+                column.Orderable = colAttr.Orderable;
+
+                if (colAttr.ResponsivePriority != -1)
+                    column.ResponsivePriority = colAttr.ResponsivePriority;
+
+                if (colAttr.Order != -1)
+                    column.Order = colAttr.Order;
+            }
+
+            columns.Add(column);
+        }
+
+        return columns;
+    }
+
+    private static object? CopyValue(object? value)
+    {
+        if (value is not Array array)
+            return value;
+
+        var copy = (Array)array.Clone();
+        if (copy is object[] items)
+        {
+            for (int i = 0; i < items.Length; i++)
+                if (items[i] is Array nested)
+                    items[i] = CopyValue(nested)!;
+        }
+        return copy;
+    }
+
+    private static (object Data, DataTableColumnAttribute? Attribute)[] ReadMetadata(
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Type type)
+    {
         PropertyInfo[] properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
-        var columns = new List<DataTableColumn>(properties.Length);
+        var columns = new List<(object Data, DataTableColumnAttribute? Attribute)>(properties.Length);
 
         bool hasExplicitOrder = false;
 
@@ -62,46 +126,13 @@ public static class DataTablesTypesExtension
 
             var colAttr = prop.GetCustomAttribute<DataTableColumnAttribute>();
 
-            var column = new DataTableColumn();
-
-            if (colAttr != null)
-            {
-                column.Data = colAttr.Data;
-                column.Title = colAttr.Title;
-                column.Width = colAttr.Width;
-                column.ClassName = colAttr.ClassName;
-                column.CellType = colAttr.CellType;
-                column.ContentPadding = colAttr.ContentPadding;
-                column.DefaultContent = colAttr.DefaultContent;
-                column.Name = colAttr.Name;
-                column.OrderData = colAttr.OrderData;
-                column.OrderDataType = colAttr.OrderDataType;
-                column.OrderSequence = colAttr.OrderSequence;
-                column.Type = colAttr.Type;
-                column.Footer = colAttr.Footer;
-                column.AriaTitle = colAttr.AriaTitle;
-                column.Visible = colAttr.Visible;
-                column.Searchable = colAttr.Searchable;
-                column.Orderable = colAttr.Orderable;
-
-                if (colAttr.ResponsivePriority != -1)
-                    column.ResponsivePriority = colAttr.ResponsivePriority;
-
-                if (colAttr.Order != -1)
-                    column.Order = colAttr.Order;
-            }
-
-            if (column.Data == null)
-            {
-                var jsonProp = prop.GetCustomAttribute<JsonPropertyNameAttribute>();
-                column.Data = jsonProp?.Name ?? JsonNamingPolicy.CamelCase.ConvertName(prop.Name);
-            }
-
-            hasExplicitOrder |= column.Order != -1;
-            columns.Add(column);
+            object data = colAttr?.Data ?? prop.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? JsonNamingPolicy.CamelCase.ConvertName(prop.Name);
+            hasExplicitOrder |= colAttr is { Order: not -1 };
+            columns.Add((data, colAttr));
         }
 
-        // Sort: columns with explicit order first, then others in declared order
-        return hasExplicitOrder ? columns.OrderBy(static c => c.Order == -1 ? long.MaxValue : c.Order).ToList() : columns;
+        return hasExplicitOrder
+            ? columns.OrderBy(static c => c.Attribute is { Order: not -1 } attr ? attr.Order : long.MaxValue).ToArray()
+            : columns.ToArray();
     }
 }

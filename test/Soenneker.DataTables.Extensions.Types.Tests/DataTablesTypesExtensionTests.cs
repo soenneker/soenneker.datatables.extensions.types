@@ -25,12 +25,25 @@ public sealed class DataTablesTypesExtensionTests : UnitTest
         }
     }
 
+    [Test]
+    public void Conversion_returns_independent_mutable_columns()
+    {
+        List<DataTableColumn> first = typeof(Row).ToDataTableColumns();
+        first[0].Title = "Changed";
+        ((int[])first[0].OrderData!)[0] = 99;
+        first.Clear();
+
+        List<DataTableColumn> second = typeof(Row).ToDataTableColumns();
+        if (second[0].Title != "Created" || ((int[])second[0].OrderData!)[0] != 1)
+            throw new InvalidOperationException("Column changes leaked between calls.");
+    }
+
     private sealed class Row
     {
         public string? FullName { get; init; }
 
         [JsonPropertyName("created_at")]
-        [DataTableColumn(Title = "Created", Order = int.MaxValue)]
+        [DataTableColumn(Title = "Created", Order = int.MaxValue, OrderData = new int[] { 1, 2 })]
         public DateTimeOffset CreatedAt { get; init; }
 
         [JsonIgnore]
