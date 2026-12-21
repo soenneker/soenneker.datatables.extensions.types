@@ -38,6 +38,14 @@ public sealed class DataTablesTypesExtensionTests : UnitTest
             throw new InvalidOperationException("Column changes leaked between calls.");
     }
 
+    [Test]
+    public void Display_order_preserves_ties_and_unordered_columns()
+    {
+        List<DataTableColumn> columns = typeof(OrderProbe).ToDataTableColumns();
+        if (columns is not [{ Data: "second" }, { Data: "third" }, { Data: "first" }, { Data: "last" }])
+            throw new InvalidOperationException("Equal priorities must retain declaration order.");
+    }
+
     private sealed class Row
     {
         public string? FullName { get; init; }

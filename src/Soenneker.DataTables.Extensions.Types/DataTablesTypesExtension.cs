@@ -111,9 +111,11 @@ public static class DataTablesTypesExtension
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Type type)
     {
         PropertyInfo[] properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
-        var columns = new List<(object Data, DataTableColumnAttribute? Attribute)>(properties.Length);
+        var columns = new (object Data, DataTableColumnAttribute? Attribute)[properties.Length];
+        int count = 0;
 
-        bool hasExplicitOrder = false;
+        long previousOrder = long.MinValue;
+        bool needsSort = false;
 
         foreach (PropertyInfo prop in properties)
         {
@@ -131,12 +133,39 @@ public static class DataTablesTypesExtension
             var colAttr = prop.GetCustomAttribute<DataTableColumnAttribute>();
 
             object data = colAttr?.Data ?? prop.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? JsonNamingPolicy.CamelCase.ConvertName(prop.Name);
-            hasExplicitOrder |= colAttr is { Order: not -1 };
-            columns.Add((data, colAttr));
+            long order = DisplayOrder(colAttr);
+            needsSort |= order < previousOrder;
+            previousOrder = order;
+            columns[count++] = (data, colAttr);
         }
 
-        return hasExplicitOrder
-            ? columns.OrderBy(static c => c.Attribute is { Order: not -1 } attr ? attr.Order : long.MaxValue).ToArray()
-            : columns.ToArray();
+        if (count != columns.Length)
+            Array.Resize(ref columns, count);
+
+        if (!needsSort)
+            return columns;
+
+        if (count > 32)
+            return columns.OrderBy(static c => DisplayOrder(c.Attribute)).ToArray();
+
+        // Keep declaration order for equal priorities without allocating a sort buffer.
+        for (int i = 1; i < count; i++)
+        {
+            var current = columns[i];
+            long order = DisplayOrder(current.Attribute);
+            int j = i;
+            while (j > 0 && DisplayOrder(columns[j - 1].Attribute) > order)
+            {
+                columns[j] = columns[j - 1];
+                j--;
+            }
+
+            columns[j] = current;
+        }
+
+        return columns;
     }
+
+    private static long DisplayOrder(DataTableColumnAttribute? attribute) =>
+        attribute is { Order: not -1 } ? attribute.Order : long.MaxValue;
 }
