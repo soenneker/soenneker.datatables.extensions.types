@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -52,9 +53,12 @@ public static class DataTablesTypesExtension
         }
 
         var columns = new List<DataTableColumn>(metadata.Length);
-        foreach ((object data, DataTableColumnAttribute? colAttr) in metadata)
+        CollectionsMarshal.SetCount(columns, metadata.Length);
+        Span<DataTableColumn> destination = CollectionsMarshal.AsSpan(columns);
+        for (int i = 0; i < metadata.Length; i++)
         {
-            var column = new DataTableColumn { Data = CopyValue(data) };
+            (object data, DataTableColumnAttribute? colAttr) = metadata[i];
+            var column = new DataTableColumn { Data = colAttr is null ? data : CopyValue(data) };
 
             if (colAttr != null)
             {
@@ -82,7 +86,7 @@ public static class DataTablesTypesExtension
                     column.Order = colAttr.Order;
             }
 
-            columns.Add(column);
+            destination[i] = column;
         }
 
         return columns;
