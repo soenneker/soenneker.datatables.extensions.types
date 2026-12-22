@@ -145,25 +145,7 @@ public static class DataTablesTypesExtension
         if (!needsSort)
             return columns;
 
-        if (count > 32)
-            return columns.OrderBy(static c => DisplayOrder(c.Attribute)).ToArray();
-
-        // Keep declaration order for equal priorities without allocating a sort buffer.
-        for (int i = 1; i < count; i++)
-        {
-            var current = columns[i];
-            long order = DisplayOrder(current.Attribute);
-            int j = i;
-            while (j > 0 && DisplayOrder(columns[j - 1].Attribute) > order)
-            {
-                columns[j] = columns[j - 1];
-                j--;
-            }
-
-            columns[j] = current;
-        }
-
-        return columns;
+        return columns.OrderBy(static c => DisplayOrder(c.Attribute)).ToArray();
     }
 
     private static long DisplayOrder(DataTableColumnAttribute? attribute) =>
